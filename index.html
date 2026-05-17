@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>XFree App - Smart Auto PiP Glass</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        html, body { width: 100%; height: 100%; overflow: hidden; background-color: #0a0a0c; font-family: sans-serif; }
+
+        /* Fundo Animado Base */
+        .glass-bg {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 1;
+            pointer-events: none;
+            background: radial-gradient(circle at 20% 30%, rgba(33, 150, 243, 0.15), transparent 40%),
+                        radial-gradient(circle at 80% 70%, rgba(156, 39, 176, 0.15), transparent 40%);
+            animation: moveGradient 10s ease infinite alternate;
+        }
+        @keyframes moveGradient { 0% { transform: scale(1) translate(0px, 0px); } 100% { transform: scale(1.2) translate(20px, -20px); } }
+
+        .web-container { width: 100%; height: 100%; border: none; position: relative; z-index: 2; opacity: 0.95; }
+
+        /* Estilo Glassmorphism */
+        .glass-ui {
+            backdrop-filter: blur(15px); -webkit-backdrop-filter: blur(15px);
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+        }
+
+        /* --- BOTÕES FLUTUANTES MODERNOS --- */
+        .fab { position: fixed; width: 55px; height: 55px; border-radius: 50%; display: flex; align-items: center; justify-content: center; z-index: 99999; cursor: pointer; transition: transform 0.2s, background 0.2s; }
+        .fab:active { transform: scale(0.92); }
+        .btn-refresh { bottom: 30px; left: 30px; }
+        .btn-back { bottom: 30px; right: 30px; }
+        
+        .btn-shortcut { position: fixed; bottom: 100px; width: 38px; height: 38px; border-radius: 50%; display: flex; align-items: center; justify-content: center; z-index: 99999; cursor: pointer; transition: transform 0.2s; }
+        .btn-shortcut:active { transform: scale(0.9); }
+        
+        .fab svg, .btn-shortcut svg { width: 22px; height: 22px; fill: none; stroke: #ffffff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+        .btn-shortcut svg { width: 18px; height: 18px; }
+
+        /* --- BOLHA DE PESQUISA ARRASTÁVEL --- */
+        .search-bubble {
+            position: fixed; top: 20px; left: 50%; transform: translateX(-50%); z-index: 99995;
+            padding: 8px 16px; border-radius: 30px; display: flex; align-items: center; gap: 10px;
+            cursor: move; user-select: none; width: 220px;
+        }
+        .search-bubble svg { width: 16px; height: 16px; fill: none; stroke: rgba(255,255,255,0.6); stroke-width: 2; }
+        .search-bubble input { background: transparent; border: none; color: white; width: 100%; outline: none; font-size: 14px; }
+        .search-bubble input::placeholder { color: rgba(255, 255, 255, 0.4); }
+
+        /* --- CONTAINER E ANIMAÇÃO DA GOTA CAINDO --- */
+        .drop-container {
+            position: absolute; bottom: -20px; left: 50%; transform: translateX(-50%);
+            width: 20px; height: 60px; pointer-events: none; overflow: hidden;
+        }
+        .btn-shortcut .drop-container { bottom: -18px; height: 45px; }
+        .fab .drop-container { bottom: -22px; height: 55px; }
+
+        .water-drop {
+            position: absolute; top: 0; left: 50%; transform: translateX(-50%);
+            width: 7px; height: 11px; background: rgba(255, 255, 255, 0.25);
+            backdrop-filter: blur(5px); -webkit-backdrop-filter: blur(5px);
+            border: 1px solid rgba(255, 255, 255, 0.35);
+            border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
+            animation: fallDrop 3.5s cubic-bezier(0.4, 0, 0.9, 0.5) infinite;
+        }
+        
+        .drop-bubble { animation-delay: 0s; }
+        .drop-beeg { animation-delay: 0.8s; width: 5px; height: 8px; }
+        .drop-ph { animation-delay: 1.6s; width: 5px; height: 8px; }
+        .drop-refresh { animation-delay: 0.4s; width: 8px; height: 12px; }
+        .drop-back { animation-delay: 2.2s; width: 8px; height: 12px; }
+
+        @keyframes fallDrop {
+            0% { top: -12px; opacity: 0; scale: 0.5; }
+            10% { top: 0; opacity: 1; scale: 1; }
+            40% { top: 4px; scale: 1; opacity: 0.8; }
+            65% { top: 35px; scale: 0.7; opacity: 0; }
+            100% { top: 35px; opacity: 0; }
+        }
+
+        /* --- TELA DE PIN (FIX ABSOLUTO) --- */
+        .pin-screen {
+            position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+            z-index: 999999999;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            color: white; background: rgba(10, 10, 12, 0.96);
+            transition: opacity 0.4s ease, transform 0.4s ease;
+            touch-action: none;
+        }
+        .pin-container { padding: 30px; border-radius: 20px; text-align: center; width: 300px; position: relative; touch-action: manipulation; }
+        
+        .settings-btn {
+            position: absolute; top: 15px; right: 15px; background: none; border: none;
+            cursor: pointer; display: none; transition: transform 0.3s ease; z-index: 100000;
+        }
+        .settings-btn:hover { transform: rotate(45deg); }
+        .settings-btn svg { width: 20px; height: 20px; fill: none; stroke: white; stroke-width: 2; }
+        
+        .keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; margin-top: 20px; touch-action: manipulation; }
+        .key { width: 60px; height: 60px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 500; cursor: pointer; background: rgba(255, 255, 255, 0.1); transition: background 0.1s; user-select: none; -webkit-user-select: none; }
+        .key:active { background: rgba(255, 255, 255, 0.25) !important; transform: scale(0.9); }
+        .key.action { font-size: 16px; color: rgba(255,255,255,0.7); }
+
+        /* --- TELA DE DISFARCE --- */
+        .disguise-screen {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            z-index: 9999999999; display: none; background-color: #050508; overflow: hidden; cursor: pointer;
+        }
+        .disguise-screen iframe { width: 100%; height: 100%; border: none; pointer-events: none; transform: scale(1.1); }
+    </style>
+</head>
+<body>
+
+    <div class="glass-bg"></div>
+
+    <!-- TELA DE DISFARCE (Ativada por Balanço) -->
+    <div id="disguiseScreen" class="disguise-screen" onclick="hideDisguise()">
+        <iframe src="https://player.vimeo.com/video/769798711?background=1&autoplay=1&loop=1&byline=0&title=0&muted=1" allow="autoplay; loop"></iframe>
+    </div>
+
+    <!-- TELA DE PIN ULTRA RESPONSIVA -->
+    <div id="pinScreen" class="pin-screen glass-ui" onmousedown="stopPropagation(event)" ontouchstart="stopPropagation(event)">
+        <div class="pin-container glass-ui">
+            <button id="settingsBtn" class="settings-btn" onclick="startChangePin()" ontouchstart="startChangePin(); stopPropagation(event)" title="Mudar PIN">
+                <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+            </button>
+            <div id="pinTitle" style="margin-bottom:20px; font-weight:300; letter-spacing: 1px; text-transform: uppercase; font-size: 14px;">Insira o PIN</div>
+            <div id="dots" style="display:flex; justify-content:center; gap:12px; margin-bottom:25px;">
+                <div class="dot" style="width:12px; height:12px; border-radius:50%; border:1.5px solid rgba(255,255,255,0.5); transition: background 0.2s;"></div>
+                <div class="dot" style="width:12px; height:12px; border-radius:50%; border:1.5px solid rgba(255,255,255,0.5); transition: background 0.2s;"></div>
+                <div class="dot" style="width:12px; height:12px; border-radius:50%; border:1.5px solid rgba(255,255,255,0.5); transition: background 0.2s;"></div>
+                <div class="dot" style="width:12px; height:12px; border-radius:50%; border:1.5px solid rgba(255,255,255,0.5); transition: background 0.2s;"></div>
+            </div>
+            <div class="keypad">
+                <div class="key" onclick="handlePinInput('1', event)" ontouchstart="handlePinInput('1', event)">1</div>
+                <div class="key" onclick="handlePinInput('2', event)" ontouchstart="handlePinInput('2', event)">2</div>
+                <div class="key" onclick="handlePinInput('3', event)" ontouchstart="handlePinInput('3', event)">3</div>
+                <div class="key" onclick="handlePinInput('4', event)" ontouchstart="handlePinInput('4', event)">4</div>
+                <div class="key" onclick="handlePinInput('5', event)" ontouchstart="handlePinInput('5', event)">5</div>
+                <div class="key" onclick="handlePinInput('6', event)" ontouchstart="handlePinInput('6', event)">6</div>
+                <div class="key" onclick="handlePinInput('7', event)" ontouchstart="handlePinInput('7', event)">7</div>
+                <div class="key" onclick="handlePinInput('8', event)" ontouchstart="handlePinInput('8', event)">8</div>
+                <div class="key" onclick="handlePinInput('9', event)" ontouchstart="handlePinInput('9', event)">9</div>
+                <div class="key action" onclick="handlePinInput('C', event)" ontouchstart="handlePinInput('C', event)">C</div>
+                <div class="key" onclick="handlePinInput('0', event)" ontouchstart="handlePinInput('0', event)">0</div>
+                <div class="key action" onclick="handlePinInput('⌫', event)" ontouchstart="handlePinInput('⌫', event)">⌫</div>
+            </div>
+            <div id="msg" style="margin-top:20px; color:#ff4d4d; font-size:13px; min-height:20px; font-weight:bold;"></div>
+        </div>
+    </div>
+
+    <!-- BOLHA DE PESQUISA DRAGGABLE (com Gota) -->
+    <form id="draggableBubble" class="glass-ui search-bubble" action="https://www.google.com/search" method="GET" target="_blank">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+        <input type="text" name="q" placeholder="Buscar no Google..." id="searchInput">
+        <div class="drop-container"><div class="water-drop drop-bubble"></div></div>
+    </form>
+
+    <!-- IFRAME PRINCIPAL -->
+    <iframe id="appFrame" class="web-container" src="https://www.xfree.com/?country=BR"></iframe>
+
+    <!-- CONTROLES INFERIORES NAVEGAÇÃO (com Gotas) -->
+    <div class="glass-ui fab btn-refresh" id="refreshBtn" title="Atualizar">
+        <svg viewBox="0 0 24 24"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
+        <div class="drop-container"><div class="water-drop drop-refresh"></div></div>
+    </div>
+    <div class="glass-ui fab btn-back" id="backBtn" title="Voltar">
+        <svg viewBox="0 0 24 24"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>
+        <div class="drop-container"><div class="water-drop drop-back"></div></div>
+    </div>
+    
+    <!-- CONTROLES INFERIORES ATALHOS (com Gotas) -->
+    <div class="glass-ui btn-shortcut" style="left:38px;" id="btnBeeg" title="Beeg">
+        <svg viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+        <div class="drop-container"><div class="water-drop drop-beeg"></div></div>
+    </div>
+    <div class="glass-ui btn-shortcut" style="right:38px;" id="btnPornhub" title="TikTok Links">
+        <svg viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
+        <div class="drop-container"><div class="water-drop drop-ph"></div></div>
+    </div>
+
+    <script>
+        const iframe = document.getElementById('appFrame');
+        let historicoInterno = ["https://www.xfree.com/?country=BR"];
+        let lastInputTime = 0;
+
+        function stopPropagation(e) { e.stopPropagation(); }
+
+        // --- ATALHOS ---
+        document.getElementById('btnBeeg').onclick = () => { iframe.src = "https://beeg.com/"; };
+        document.getElementById('btnPornhub').onclick = () => { iframe.src = "https://xgluz.com/fr/sites-porno-tiktok"; };
+
+        // --- NAVEGAÇÃO ---
+        document.getElementById('refreshBtn').onclick = () => iframe.src = iframe.src;
+        document.getElementById('backBtn').onclick = () => {
+            if (historicoInterno.length > 1) {
+                historicoInterno.pop(); iframe.src = historicoInterno[historicoInterno.length - 1];
+            } else { window.history.back(); }
+        };
+
+        iframe.addEventListener('load', () => {
+            try {
+                const urlAtual = iframe.contentWindow.location.href;
+                if (urlAtual && historicoInterno[historicoInterno.length - 1] !== urlAtual) historicoInterno.push(urlAtual);
+            } catch (e) {
+                if (iframe.src && historicoInterno[historicoInterno.length - 1] !== iframe.src) historicoInterno.push(iframe.src);
+            }
+        });
+
+        // --- SENSOR DE BALANÇAR (DISFARCE) ---
+        let lastX, lastY, lastZ;
+        const disguiseScreen = document.getElementById('disguiseScreen');
+
+        if (window.DeviceMotionEvent) {
+            window.addEventListener('devicemotion', (e) => {
+                let acceleration = e.accelerationIncludingGravity;
+                if(!acceleration) return;
+                let curX = acceleration.x; let curY = acceleration.y;
+
+                if (lastX !== undefined) {
+                    let changeX = Math.abs(curX - lastX);
+                    let changeY = Math.abs(curY - lastY);
+                    if ((changeX > 15 && changeY > 15) || (changeX > 19 || changeY > 19)) {
+                        showDisguise();
+                    }
+                }
+                lastX = curX; lastY = curY;
+            });
+        }
+
+        function showDisguise() { disguiseScreen.style.display = 'block'; }
+        function hideDisguise() { disguiseScreen.style.display = 'none'; }
+
+        // --- COORDENAÇÃO DO PIN ---
+        let savedPin = localStorage.getItem('app_pin') || "0000"; 
+        let pin = ""; let mode = "login"; let tempNewPin = ""; 
+        const dots = document.querySelectorAll('.dot'); const msgDiv = document.getElementById('msg');
+        const pinScreen = document.getElementById('pinScreen'); const pinTitle = document.getElementById('pinTitle');
+        const settingsBtn = document.getElementById('settingsBtn');
+
+        function handlePinInput(value, event) {
+            if (event) { event.preventDefault(); event.stopPropagation(); }
+            const now = Date.now();
+            if (now - lastInputTime < 120) return;
+            lastInputTime = now;
+
+            if (value === 'C') clearInput();
+            else if (value === '⌫') backspace();
+            else input(value);
+        }
+
+        function input(n) {
+            if(pin.length < 4) {
+                pin += n; updateDots();
+                if(pin.length == 4) setTimeout(processPin, 180);
+            }
+        }
+        function clearInput() { pin = ""; updateDots(); msgDiv.innerText = ""; }
+        function backspace() { pin = pin.slice(0, -1); updateDots(); msgDiv.innerText = ""; }
+        
+        function updateDots() {
+            dots.forEach((d, i) => {
+                if (i < pin.length) { d.style.background = "#fff"; d.style.borderColor = "#fff"; }
+                else { d.style.background = "transparent"; d.style.borderColor = "rgba(255,255,255,0.5)"; }
+            });
+        }
+
+        function processPin() {
+            if (mode === "login") {
+                if (pin === savedPin) {
+                    settingsBtn.style.display = "block"; pinTitle.innerText = "Desbloqueado!";
+                    setTimeout(() => { if(mode === "login") unlockApp(); }, 600);
+                } else { msgDiv.innerText = "PIN INCORRETO!"; pin = ""; updateDots(); }
+            } else if (mode === "change_new") {
+                tempNewPin = pin; pin = ""; updateDots(); mode = "change_confirm"; pinTitle.innerText = "Confirme o Novo PIN";
+            } else if (mode === "change_confirm") {
+                if (pin === tempNewPin) {
+                    savedPin = pin; localStorage.setItem('app_pin', savedPin);
+                    msgDiv.style.color = "#4dff4d"; msgDiv.innerText = "PIN Alterado!"; settingsBtn.style.display = "none";
+                    setTimeout(() => { msgDiv.style.color = "#ff4d4d"; unlockApp(); }, 1000);
+                } else { msgDiv.innerText = "PINs Diferentes! Reiniciando..."; setTimeout(startChangePin, 1000); }
+            }
+        }
+        function startChangePin() { mode = "change_new"; pin = ""; tempNewPin = ""; updateDots(); msgDiv.innerText = ""; pinTitle.innerText = "Novo PIN"; }
+        function unlockApp() { pinScreen.style.opacity = '0'; setTimeout(() => pinScreen.style.display = 'none', 300); }
+
+        // --- DRAG DA BOLHA ---
+        const bubble = document.getElementById('draggableBubble');
+        const searchInput = document.getElementById('searchInput');
+        let isDragging = false; let offsetX, offsetY;
+
+        searchInput.addEventListener('mousedown', (e) => e.stopPropagation());
+        searchInput.addEventListener('touchstart', (e) => e.stopPropagation());
+
+        function startDrag(e) {
+            isDragging = true;
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            offsetX = clientX - bubble.getBoundingClientRect().left;
+            offsetY = clientY - bubble.getBoundingClientRect().top;
+        }
+        function drag(e) {
+            if (!isDragging) return;
+            e.preventDefault();
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            let x = clientX - offsetX; let y = clientY - offsetY;
+            x = Math.max(0, Math.min(x, window.innerWidth - bubble.offsetWidth));
+            y = Math.max(0, Math.min(y, window.innerHeight - bubble.offsetHeight));
+            bubble.style.left = x + 'px'; bubble.style.top = y + 'px'; bubble.style.transform = 'none';
+        }
+        function stopDrag() { isDragging = false; }
+
+        bubble.addEventListener('mousedown', startDrag); window.addEventListener('mousemove', drag); window.addEventListener('mouseup', stopDrag);
+        bubble.addEventListener('touchstart', startDrag); window.addEventListener('touchmove', drag, { passive: false }); window.addEventListener('touchend', stopDrag);
+    </script>
+</body>
+</html>
